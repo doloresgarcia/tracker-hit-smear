@@ -1,0 +1,240 @@
+<html><head><meta charset="utf-8"/><title>REPORT</title><style>body{font-family:sans-serif;max-width:800px;margin:auto;padding:2em}table{border-collapse:collapse}td,th{padding:4px 8px}</style></head><body><h1>Technical Report: custom_smear_v3 — TrackerHit Smearing Algorithms</h1>
+<br/>
+<p><strong>Date:</strong> 2026-04-04</p>
+<p><strong>Status:</strong> Phase 5 Complete</p>
+<br/>
+<p>---</p>
+<br/>
+<h2>1. Summary</h2>
+<br/>
+<p>The <code>custom_smear_v3</code> package implements two Gaudi/k4FWCore algorithms:</p>
+<br/>
+<ul>
+<li>**`TrackerHitSmear`** — reads an `edm4hep::SimTrackerHitCollection`,</li>
+</ul>
+<p>  applies per-hit Gaussian position smearing in cylindrical coordinates</p>
+<p>  (barrel or endcap geometry), and writes the smeared positions as an</p>
+<p>  <code>edm4hep::TrackerHit3DCollection</code>. Four diagnostic ROOT histograms are</p>
+<p>  produced via <code>ITHistSvc</code>.</p>
+<ul>
+<li>**`TestSimHitProducer`** — synthesises a configurable</li>
+</ul>
+<p>  <code>edm4hep::SimTrackerHitCollection</code> event-by-event, placing hits on a</p>
+<p>  barrel cylinder or an endcap disc. Used as the upstream data source in</p>
+<p>  the steering file.</p>
+<br/>
+<p>The package is self-contained: no external ROOT file or simulation output</p>
+<p>is required to run the default configuration.</p>
+<br/>
+<p>---</p>
+<br/>
+<h2>2. Algorithm Design</h2>
+<br/>
+<h3>2.1 Pattern Selection</h3>
+<br/>
+<table border="1">
+<tr><td>Algorithm</td><td>Base class</td><td>Justification</td></tr>
+<tr><td>`TrackerHitSmear`</td><td>`Gaudi::Algorithm`</td><td>Persistent `std::mt19937` RNG across events; `ITHistSvc` histogram booking requires `initialize()` / `finalize()` lifecycle hooks not available in functional algorithms</td></tr>
+<tr><td>`TestSimHitProducer`</td><td>`k4FWCore::Producer<SimTrackerHitCollection()>`</td><td>Pure generator (no inputs, one output); functional Producer is idiomatic; `mutable std::mt19937` is acceptable in k4FWCore functional producers</td></tr>
+</table>
+<br/>
+<p>The modern <code>Gaudi::Algorithm</code> base (header <code>"Gaudi/Algorithm.h"</code>) is used</p>
+<p>throughout, not the deprecated <code>GaudiAlgorithm</code>.</p>
+<br/>
+<h3>2.2 Data Products</h3>
+<br/>
+<table border="1">
+<tr><td>Collection</td><td>EDM4hep Type</td><td>Direction</td><td>Algorithm</td></tr>
+<tr><td>`SimTrackerHits`</td><td>`SimTrackerHitCollection`</td><td>Output</td><td>`TestSimHitProducer`</td></tr>
+<tr><td>`SimTrackerHits`</td><td>`SimTrackerHitCollection`</td><td>Input</td><td>`TrackerHitSmear`</td></tr>
+<tr><td>`SmearedTrackerHits`</td><td>`TrackerHit3DCollection`</td><td>Output</td><td>`TrackerHitSmear`</td></tr>
+</table>
+<br/>
+<h3>2.3 Smearing Logic</h3>
+<br/>
+<p>Smearing is applied in cylindrical coordinates (r, φ, z):</p>
+<br/>
+<p>All sigma parameters and spatial quantities are in <strong>millimetres (mm)</strong>.</p>
+<br/>
+<p><strong>Barrel mode</strong> (<code>IsBarrel=true</code>):</p>
+<ul>
+<li>δz ~ N(0, σ_z [mm]); z_smeared = z_truth + δz [mm]</li>
+<li>δ(r·φ) ~ N(0, σ_φ [mm]); φ_smeared = φ_truth + δ(r·φ) [mm] / r [mm]</li>
+<li>r is unchanged; x/y are recomputed from (r, φ_smeared)</li>
+</ul>
+<br/>
+<p><strong>Endcap mode</strong> (<code>IsBarrel=false</code>):</p>
+<ul>
+<li>δR ~ N(0, σ_R [mm]); r_smeared = r_truth + δR [mm]</li>
+<li>δ(r·φ) ~ N(0, σ_φ [mm]); φ_smeared = φ_truth + δ(r·φ) [mm] / r [mm]</li>
+<li>z is unchanged; x/y are recomputed from (r_smeared, φ_smeared)</li>
+</ul>
+<br/>
+<p>An edge-case guard prevents division by zero when r < 1×10⁻⁹ mm.</p>
+<br/>
+<p>---</p>
+<br/>
+<h2>3. Key Implementation Decisions</h2>
+<br/>
+<h3>3.1 RNG Handling</h3>
+<br/>
+<p>A <code>std::mt19937</code> engine is stored as a <code>mutable</code> member and seeded once in</p>
+<p><code>initialize()</code> from the <code>RndSeed</code> property. <code>std::normal_distribution<float></code></p>
+<p>is used for all Gaussian draws. Using the Gaudi random number service</p>
+<p>(<code>IRndmGenSvc</code>) was considered but rejected: <code>std::mt19937</code> is simpler,</p>
+<p>requires no additional service, and provides full reproducibility from a</p>
+<p>single integer seed.</p>
+<br/>
+<h3>3.2 Histogram Booking</h3>
+<br/>
+<p>Four <code>TH1F</code> histograms are booked in <code>initialize()</code> via</p>
+<p><code>ITHistSvc::regHist()</code> under the <code>/output/</code> stream prefix:</p>
+<br/>
+<table border="1">
+<tr><td>Path</td><td>Bins</td><td>Range</td><td>Fill</td></tr>
+<tr><td>`/output/residual_z`</td><td>100</td><td>[−1, +1] mm</td><td>δz per hit</td></tr>
+<tr><td>`/output/residual_phi`</td><td>100</td><td>[−1, +1] mm</td><td>δ(r·φ) per hit</td></tr>
+<tr><td>`/output/residual_r`</td><td>100</td><td>[−1, +1] mm</td><td>δR per hit</td></tr>
+<tr><td>`/output/hit_multiplicity`</td><td>200</td><td>[0, 200]</td><td>hits/event</td></tr>
+</table>
+<br/>
+<p>The <code>THistSvc</code> owns the histogram memory; <code>TrackerHitSmear</code> stores raw</p>
+<p>non-owning <code>TH1F*</code> pointers obtained via <code>getHist()</code>. Histograms for the</p>
+<p>unsmeared axis (e.g., <code>residual_r</code> in barrel mode) are filled with <code>0.0f</code></p>
+<p>rather than skipped, so that all four histograms always have the same</p>
+<p>entry count.</p>
+<br/>
+<h3>3.3 DataHandle Re-binding</h3>
+<br/>
+<p><code>k4FWCore::DataHandle</code> keys are fixed at construction time. To honour</p>
+<p>user-configurable <code>InputCollection</code> / <code>OutputCollection</code> property strings,</p>
+<p><code>initialize()</code> reassigns both handles by constructing new <code>DataHandle</code></p>
+<p>objects with the resolved property value as the key. This pattern is</p>
+<p>required by Gaudi's sequential execution model; it is not compatible with</p>
+<p>the multi-threaded <code>HiveWhiteBoard</code>.</p>
+<br/>
+<h3>3.4 Field Mapping (SimTrackerHit → TrackerHit3D)</h3>
+<br/>
+<table border="1">
+<tr><td>SimTrackerHit field</td><td>TrackerHit3D field</td><td>Notes</td></tr>
+<tr><td>`getCellID()`</td><td>`setCellID()`</td><td>Direct copy</td></tr>
+<tr><td>`getEDep()`</td><td>`setEDep()`</td><td>Direct copy</td></tr>
+<tr><td>`getTime()`</td><td>`setTime()`</td><td>Direct copy</td></tr>
+<tr><td>`getPosition()`</td><td>`setPosition()`</td><td>Smeared; `edm4hep::Vector3d` (double)</td></tr>
+<tr><td>—</td><td>`setQuality(0)`</td><td>Reset — smeared hit is a reco measurement</td></tr>
+<tr><td>—</td><td>`setType(0)`</td><td>No type available</td></tr>
+<tr><td>—</td><td>`setEDepError(0.0f)`</td><td>Not available</td></tr>
+<tr><td>—</td><td>`setCovMatrix(zeros)`</td><td>Zero-filled upper-triangle 3×3</td></tr>
+<tr><td>`getMomentum()`</td><td>**not copied**</td><td>No momentum field in TrackerHit3D</td></tr>
+<tr><td>MCParticle link</td><td>**not copied**</td><td>Reconstructed type has no MC link</td></tr>
+</table>
+<br/>
+<p>---</p>
+<br/>
+<h2>4. Validation Results</h2>
+<br/>
+<p>Run configuration: 100 events, 50 hits/event, barrel mode default parameters.</p>
+<p>Full details: [<code>phase4_validation/outputs/VALIDATION.md</code>](../../phase4_validation/outputs/VALIDATION.md).</p>
+<br/>
+<h3>4.1 Barrel Mode</h3>
+<br/>
+<table border="1">
+<tr><td>Histogram</td><td>Mean [mm]</td><td>RMS [mm]</td><td>Expected RMS [mm]</td><td>Deviation</td><td>Status</td></tr>
+<tr><td>`residual_z`</td><td>0.000813</td><td>0.100634</td><td>0.100</td><td>0.6 %</td><td>PASS</td></tr>
+<tr><td>`residual_phi`</td><td>−0.001010</td><td>0.049600</td><td>0.050</td><td>0.8 %</td><td>PASS</td></tr>
+<tr><td>`residual_r`</td><td>0.000000</td><td>0.000000</td><td>0.000</td><td>—</td><td>PASS</td></tr>
+<tr><td>`hit_multiplicity`</td><td>50.00</td><td>0.00</td><td>50</td><td>—</td><td>PASS</td></tr>
+</table>
+<br/>
+<h3>4.2 Endcap Mode</h3>
+<br/>
+<table border="1">
+<tr><td>Histogram</td><td>RMS [mm]</td><td>Expected RMS [mm]</td><td>Deviation</td><td>Status</td></tr>
+<tr><td>`residual_r`</td><td>0.100634</td><td>0.100</td><td>0.6 %</td><td>PASS</td></tr>
+<tr><td>`residual_phi`</td><td>0.049600</td><td>0.050</td><td>0.8 %</td><td>PASS</td></tr>
+<tr><td>`residual_z`</td><td>0.000000</td><td>0.000</td><td>—</td><td>PASS</td></tr>
+</table>
+<br/>
+<p>All RMS values agree with configured sigma to within 1 %, well inside the</p>
+<p>20 % acceptance tolerance. Barrel and endcap modes correctly invert the</p>
+<p>set of smeared coordinates.</p>
+<br/>
+<p>---</p>
+<br/>
+<h2>5. Known Limitations</h2>
+<br/>
+<p>1. <strong>Sequential mode only.</strong> <code>DataHandle</code> re-binding in <code>initialize()</code></p>
+<p>   (used to honour user-configurable collection names) is not compatible</p>
+<p>   with the Gaudi <code>HiveWhiteBoard</code> multi-threaded event store. The</p>
+<p>   algorithm must be run with the sequential <code>EventLoopMgr</code>. Users</p>
+<p>   overriding collection names at steering level must recompile or ensure</p>
+<p>   the handle is rebound correctly in <code>initialize()</code>.</p>
+<br/>
+<p>2. <strong>No covariance propagation.</strong> The <code>CovMatrix</code> of each output</p>
+<p>   <code>TrackerHit3D</code> is zero-filled. A future revision could populate the</p>
+<p>   diagonal with (σ_x², σ_y², σ_z²) derived from the smearing sigmas in</p>
+<p>   Cartesian coordinates, which would allow downstream track fitters to</p>
+<p>   use the measurement uncertainties correctly.</p>
+<br/>
+<p>3. <strong>Fixed sigma per run.</strong> The smearing resolution is uniform across all</p>
+<p>   hits in a collection. A realistic implementation would apply</p>
+<p>   position-dependent or pt-dependent resolutions. This would require</p>
+<p>   replacing the scalar <code>Gaudi::Property<float></code> parameters with a</p>
+<p>   resolution map or a parameterisation function.</p>
+<br/>
+<p>4. <strong>No MC truth link in output.</strong> <code>TrackerHit3D</code> is a purely</p>
+<p>   reconstructed type and carries no <code>MCParticle</code> association. If</p>
+<p>   truth-matching is needed downstream, a separate association collection</p>
+<p>   must be produced.</p>
+<br/>
+<p>---</p>
+<br/>
+<h2>6. Validation Figures</h2>
+<br/>
+<p>The figures below were produced by running <code>k4run options/runSmear.py</code> over</p>
+<p>100 events with 50 hits per event in the default barrel configuration</p>
+<p>(<code>SigmaZ = 0.100 mm</code>, <code>SigmaPhi = 0.050 mm</code>, <code>IsBarrel = True</code>).</p>
+<br/>
+<h3>6.1 Residual z (barrel mode)</h3>
+<br/>
+<img src="../../phase4_validation/outputs/figures/residual_z.png" alt="Residual z" style="max-width:600px"/><br/>
+<br/>
+<p>The z-residual distribution is centred at zero with a measured RMS of</p>
+<p>0.1006 mm, within 0.6 % of the configured <code>SigmaZ = 0.100 mm</code>. The</p>
+<p>Gaussian shape confirms that the smearing model is correctly implemented</p>
+<p>with no bias. No entries outside ±0.5 mm are visible, consistent with a</p>
+<p>well-behaved normal distribution truncated well below the histogram edges.</p>
+<br/>
+<h3>6.2 Residual r·phi (barrel mode)</h3>
+<br/>
+<img src="../../phase4_validation/outputs/figures/residual_phi.png" alt="Residual r·phi" style="max-width:600px"/><br/>
+<br/>
+<p>The r·φ residual RMS is 0.0496 mm, within 0.8 % of the configured</p>
+<p><code>SigmaPhi = 0.050 mm</code>. The distribution is symmetric and centred at</p>
+<p>−0.001 mm, confirming negligible bias in the transverse smearing. The</p>
+<p>narrow spread relative to the ±1 mm histogram range demonstrates that the</p>
+<p>r·φ resolution is correctly applied and that the back-conversion from</p>
+<p>cylindrical to Cartesian coordinates introduces no additional distortion.</p>
+<br/>
+<h3>6.3 Residual R (barrel mode — zero by design)</h3>
+<br/>
+<img src="../../phase4_validation/outputs/figures/residual_r.png" alt="Residual R" style="max-width:600px"/><br/>
+<br/>
+<p>In barrel mode the radial coordinate is not smeared. All 5 000 entries</p>
+<p>(100 events × 50 hits) fall in the zero bin, confirming that the barrel</p>
+<p>branch correctly skips radial smearing and fills this histogram with</p>
+<p><code>0.0</code> as required. In endcap mode (verified separately in</p>
+<p><code>VALIDATION.md</code>) the same histogram yields an RMS of 0.1006 mm ≈</p>
+<p><code>SigmaR = 0.100 mm</code>, demonstrating that the barrel / endcap branching</p>
+<p>logic is correct.</p>
+<br/>
+<h3>6.4 Hit multiplicity</h3>
+<br/>
+<img src="../../phase4_validation/outputs/figures/hit_multiplicity.png" alt="Hit multiplicity" style="max-width:600px"/><br/>
+<br/>
+<p>Every event contains exactly 50 hits (<code>NHits = 50</code> default), so all 100</p>
+<p>entries fall at bin 50. The zero RMS confirms that <code>TestSimHitProducer</code></p>
+<p>generates a fixed number of hits per event as configured and that no hits</p>
+<p>are lost or duplicated during the smearing step. Changing the <code>NHits</code></p>
+<p>property of <code>TestSimHitProducer</code> shifts this peak accordingly.</p>
+<br/></body></html>
