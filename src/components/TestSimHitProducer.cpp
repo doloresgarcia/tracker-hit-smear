@@ -3,6 +3,7 @@
 #include "edm4hep/Vector3d.h"
 
 #include <cmath>
+#include <tuple>
 
 DECLARE_COMPONENT(TestSimHitProducer)
 
@@ -10,7 +11,8 @@ DECLARE_COMPONENT(TestSimHitProducer)
 TestSimHitProducer::TestSimHitProducer(const std::string& name, ISvcLocator* svcLoc)
     : k4FWCore::Producer<edm4hep::SimTrackerHitCollection()>(
           name, svcLoc,
-          KeyValues("OutputCollection", {"SimTrackerHits"})) {}
+          std::tuple<>{},
+          {KeyValues("OutputCollection", {"SimTrackerHits"})}) {}
 
 // ---------------------------------------------------------------------------
 StatusCode TestSimHitProducer::initialize() {

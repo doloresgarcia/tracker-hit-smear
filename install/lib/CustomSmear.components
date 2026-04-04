@@ -1,0 +1,2 @@
+v2::libCustomSmearPlugins.so:TestSimHitProducer
+v2::libCustomSmearPlugins.so:TrackerHitSmear

@@ -5,7 +5,7 @@
 #include "GaudiKernel/ITHistSvc.h"
 #include "k4FWCore/DataHandle.h"
 #include "edm4hep/SimTrackerHitCollection.h"
-#include "edm4hep/TrackerHitCollection.h"
+#include "edm4hep/TrackerHit3DCollection.h"
 #include <TH1F.h>
 #include <random>
 #include <string>
@@ -37,8 +37,8 @@ private:
   Gaudi::Property<int>         m_rndSeed   {this, "RndSeed",   42,     "Seed for std::mt19937 random engine"};
 
   // --- Data handles (rebound in initialize to property-specified names) ---
-  mutable DataHandle<edm4hep::SimTrackerHitCollection> m_inputHandle {"SimTrackerHits",    Gaudi::DataHandle::Reader, this};
-  mutable DataHandle<edm4hep::TrackerHitCollection>  m_outputHandle{"SmearedTrackerHits",Gaudi::DataHandle::Writer, this};
+  mutable k4FWCore::DataHandle<edm4hep::SimTrackerHitCollection> m_inputHandle {"SimTrackerHits",    Gaudi::DataHandle::Reader, this};
+  mutable k4FWCore::DataHandle<edm4hep::TrackerHit3DCollection>  m_outputHandle{"SmearedTrackerHits",Gaudi::DataHandle::Writer, this};
 
   // --- Histogram service and histograms ---
   mutable SmartIF<ITHistSvc> m_histSvc;

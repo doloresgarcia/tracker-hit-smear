@@ -10,7 +10,7 @@ file(GLOB _sources src/components/*.cpp)
 
 gaudi_add_module(CustomSmearPlugins
   SOURCES ${_sources}
-  LINK_LIBRARIES
+  LINK
     Gaudi::GaudiKernel
     k4FWCore::k4FWCore
     EDM4HEP::edm4hep
@@ -22,5 +22,5 @@ install(TARGETS CustomSmearPlugins
 )
 
 install(DIRECTORY options
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/CustomSmear
+  DESTINATION share/CustomSmear
 )

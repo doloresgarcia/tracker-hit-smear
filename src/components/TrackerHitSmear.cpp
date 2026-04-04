@@ -20,8 +20,8 @@ StatusCode TrackerHitSmear::initialize() {
   // Re-bind handles to resolved property values.
   // Note: works correctly in sequential (k4run) mode.
   // For multi-threaded use, initialise handles in the constructor instead.
-  m_inputHandle  = DataHandle<edm4hep::SimTrackerHitCollection>(m_inputColl.value(),  Gaudi::DataHandle::Reader, this);
-  m_outputHandle = DataHandle<edm4hep::TrackerHitCollection>   (m_outputColl.value(), Gaudi::DataHandle::Writer, this);
+  m_inputHandle  = k4FWCore::DataHandle<edm4hep::SimTrackerHitCollection>(m_inputColl.value(),  Gaudi::DataHandle::Reader, this);
+  m_outputHandle = k4FWCore::DataHandle<edm4hep::TrackerHit3DCollection>   (m_outputColl.value(), Gaudi::DataHandle::Writer, this);
 
   // Seed the random engine.
   m_rng.seed(static_cast<unsigned>(m_rndSeed.value()));
