@@ -1,4 +1,9 @@
-# Technical Report: custom_smear_v3 — TrackerHit Smearing Algorithms
+---
+title: "TrackerHit Smearing Algorithm — Technical Report"
+date: "2026-04-04"
+---
+
+# Technical Report: TrackerHit Smearing Algorithms
 
 **Date:** 2026-04-04
 **Status:** Phase 5 Complete
@@ -30,8 +35,8 @@ is required to run the default configuration.
 
 | Algorithm | Base class | Justification |
 |-----------|-----------|---------------|
-| `TrackerHitSmear` | `Gaudi::Algorithm` | Persistent `std::mt19937` RNG across events; `ITHistSvc` histogram booking requires `initialize()` / `finalize()` lifecycle hooks not available in functional algorithms |
-| `TestSimHitProducer` | `k4FWCore::Producer<SimTrackerHitCollection()>` | Pure generator (no inputs, one output); functional Producer is idiomatic; `mutable std::mt19937` is acceptable in k4FWCore functional producers |
+| `TrackerHitSmear` | `Gaudi::Algorithm` | Needs persistent RNG and `ITHistSvc` histogram booking in `initialize()`/`finalize()`; not available in functional algorithms. |
+| `TestSimHitProducer` | `k4FWCore::Producer` | Pure generator (no inputs, one output); functional Producer is idiomatic for this pattern. |
 
 The modern `Gaudi::Algorithm` base (header `"Gaudi/Algorithm.h"`) is used
 throughout, not the deprecated `GaudiAlgorithm`.
@@ -46,21 +51,21 @@ throughout, not the deprecated `GaudiAlgorithm`.
 
 ### 2.3 Smearing Logic
 
-Smearing is applied in cylindrical coordinates (r, φ, z):
+Smearing is applied in cylindrical coordinates ($r$, $\phi$, $z$):
 
 All sigma parameters and spatial quantities are in **millimetres (mm)**.
 
 **Barrel mode** (`IsBarrel=true`):
-- δz ~ N(0, σ_z [mm]); z_smeared = z_truth + δz [mm]
-- δ(r·φ) ~ N(0, σ_φ [mm]); φ_smeared = φ_truth + δ(r·φ) [mm] / r [mm]
-- r is unchanged; x/y are recomputed from (r, φ_smeared)
+- $\delta z \sim \mathcal{N}(0,\,\sigma_z)$; $z_\text{smeared} = z_\text{truth} + \delta z$
+- $\delta(r\phi) \sim \mathcal{N}(0,\,\sigma_\phi)$; $\phi_\text{smeared} = \phi_\text{truth} + \delta(r\phi)/r$
+- $r$ is unchanged; $x$, $y$ are recomputed from $(r,\,\phi_\text{smeared})$
 
 **Endcap mode** (`IsBarrel=false`):
-- δR ~ N(0, σ_R [mm]); r_smeared = r_truth + δR [mm]
-- δ(r·φ) ~ N(0, σ_φ [mm]); φ_smeared = φ_truth + δ(r·φ) [mm] / r [mm]
-- z is unchanged; x/y are recomputed from (r_smeared, φ_smeared)
+- $\delta R \sim \mathcal{N}(0,\,\sigma_R)$; $r_\text{smeared} = r_\text{truth} + \delta R$
+- $\delta(r\phi) \sim \mathcal{N}(0,\,\sigma_\phi)$; $\phi_\text{smeared} = \phi_\text{truth} + \delta(r\phi)/r$
+- $z$ is unchanged; $x$, $y$ are recomputed from $(r_\text{smeared},\,\phi_\text{smeared})$
 
-An edge-case guard prevents division by zero when r < 1×10⁻⁹ mm.
+An edge-case guard prevents division by zero when $r < 10^{-9}$ mm.
 
 ---
 
@@ -82,10 +87,10 @@ Four `TH1F` histograms are booked in `initialize()` via
 
 | Path | Bins | Range | Fill |
 |------|------|-------|------|
-| `/output/residual_z` | 100 | [−1, +1] mm | δz per hit |
-| `/output/residual_phi` | 100 | [−1, +1] mm | δ(r·φ) per hit |
-| `/output/residual_r` | 100 | [−1, +1] mm | δR per hit |
-| `/output/hit_multiplicity` | 200 | [0, 200] | hits/event |
+| `/output/residual_z` | 100 | $[-1,+1]$ mm | $\delta z$ per hit |
+| `/output/residual_phi` | 100 | $[-1,+1]$ mm | $\delta(r\phi)$ per hit |
+| `/output/residual_r` | 100 | $[-1,+1]$ mm | $\delta R$ per hit |
+| `/output/hit_multiplicity` | 200 | $[0,200]$ | hits/event |
 
 The `THistSvc` owns the histogram memory; `TrackerHitSmear` stores raw
 non-owning `TH1F*` pointers obtained via `getHist()`. Histograms for the
@@ -109,13 +114,13 @@ the multi-threaded `HiveWhiteBoard`.
 | `getCellID()` | `setCellID()` | Direct copy |
 | `getEDep()` | `setEDep()` | Direct copy |
 | `getTime()` | `setTime()` | Direct copy |
-| `getPosition()` | `setPosition()` | Smeared; `edm4hep::Vector3d` (double) |
-| — | `setQuality(0)` | Reset — smeared hit is a reco measurement |
-| — | `setType(0)` | No type available |
+| `getPosition()` | `setPosition()` | Smeared (`Vector3d`, double) |
+| — | `setQuality(0)` | Reset for reco measurement |
+| — | `setType(0)` | Not available |
 | — | `setEDepError(0.0f)` | Not available |
-| — | `setCovMatrix(zeros)` | Zero-filled upper-triangle 3×3 |
-| `getMomentum()` | **not copied** | No momentum field in TrackerHit3D |
-| MCParticle link | **not copied** | Reconstructed type has no MC link |
+| — | `setCovMatrix(zeros)` | Zero upper-triangle $3\times3$ |
+| `getMomentum()` | not copied | No field in `TrackerHit3D` |
+| MCParticle link | not copied | No MC link in reco type |
 
 ---
 
@@ -158,7 +163,7 @@ set of smeared coordinates.
 
 2. **No covariance propagation.** The `CovMatrix` of each output
    `TrackerHit3D` is zero-filled. A future revision could populate the
-   diagonal with (σ_x², σ_y², σ_z²) derived from the smearing sigmas in
+   diagonal with $(\sigma_x^2, \sigma_y^2, \sigma_z^2)$ derived from the smearing sigmas in
    Cartesian coordinates, which would allow downstream track fitters to
    use the measurement uncertainties correctly.
 
@@ -191,15 +196,15 @@ Gaussian shape confirms that the smearing model is correctly implemented
 with no bias. No entries outside ±0.5 mm are visible, consistent with a
 well-behaved normal distribution truncated well below the histogram edges.
 
-### 6.2 Residual r·phi (barrel mode)
+### 6.2 Residual $r\phi$ (barrel mode)
 
-![Residual r·phi](../../phase4_validation/outputs/figures/residual_phi.png)
+![Residual rphi](../../phase4_validation/outputs/figures/residual_phi.png)
 
-The r·φ residual RMS is 0.0496 mm, within 0.8 % of the configured
+The $r\phi$ residual RMS is 0.0496 mm, within 0.8 % of the configured
 `SigmaPhi = 0.050 mm`. The distribution is symmetric and centred at
-−0.001 mm, confirming negligible bias in the transverse smearing. The
-narrow spread relative to the ±1 mm histogram range demonstrates that the
-r·φ resolution is correctly applied and that the back-conversion from
+$-0.001$ mm, confirming negligible bias in the transverse smearing. The
+narrow spread relative to the $\pm1$ mm histogram range demonstrates that the
+$r\phi$ resolution is correctly applied and that the back-conversion from
 cylindrical to Cartesian coordinates introduces no additional distortion.
 
 ### 6.3 Residual R (barrel mode — zero by design)
@@ -210,7 +215,7 @@ In barrel mode the radial coordinate is not smeared. All 5 000 entries
 (100 events × 50 hits) fall in the zero bin, confirming that the barrel
 branch correctly skips radial smearing and fills this histogram with
 `0.0` as required. In endcap mode (verified separately in
-`VALIDATION.md`) the same histogram yields an RMS of 0.1006 mm ≈
+`VALIDATION.md`) the same histogram yields an RMS of 0.1006 mm $\approx$
 `SigmaR = 0.100 mm`, demonstrating that the barrel / endcap branching
 logic is correct.
 
